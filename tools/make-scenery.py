@@ -46,8 +46,4 @@ for base, colr, amp in ((800, (58, 38, 88), 90), (870, (36, 22, 58), 60)):
     for x in R.integers(40, W - 60, 9):
         y, w, h = ys[x], R.integers(14, 26), R.integers(24, 50); d.polygon([(x, y + 12), (x + 2, y - h), (x + w / 2, y - h - 22), (x + w, y - h), (x + w - 2, y + 12)], fill=colr); d.rectangle((x + w / 2 - 3, y - h + 6, x + w / 2 + 2, y - h + 14), fill=(255, 196, 92))
 save(im.filter(ImageFilter.GaussianBlur(.8)), 'sky')
-
-S = 1024; yy, xx = np.mgrid[0:S, 0:S]; rad = np.hypot(xx - 512, yy - 430) / 700; bg = Image.fromarray(mix((150, 84, 220), (30, 14, 54), np.clip(rad, 0, 1)).astype('uint8')).convert('RGBA'); d = ImageDraw.Draw(bg)
-d.polygon([(660, -20), (330, 520), (540, 520), (380, 1060), (900, 380), (680, 380), (900, -20)], fill=(255, 216, 59), outline=(40, 16, 60), width=16)
-h = Image.open('assets/hero.webp'); bx = (int(h.width * .13), int(h.height * 0), int(h.width * .66), int(h.height * .36)); head = h.crop(bx); head = head.resize((900, int(900 * head.height / head.width)), Image.LANCZOS); bg.paste(head, (40, S - head.height + 10), head)
-for s in (180, 192, 512): bg.convert('RGB').resize((s, s), Image.LANCZOS).save(f'assets/icon-{s}.png', optimize=True)
+# The logo and app icon are drawn in tools/logo.html

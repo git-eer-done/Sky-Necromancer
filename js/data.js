@@ -1,5 +1,5 @@
 // All the game's content lives here: change numbers and words in this file to tune the game.
-export const GAME_NAME = 'Sky-Necromancer';
+export const GAME_NAME = 'Bolt & Bones';
 
 export const STORY = [
   'Long ago, five villages took the Thunder Crown and hid its pieces in their bell towers.',
