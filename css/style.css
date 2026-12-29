@@ -86,3 +86,5 @@ button svg{display:block;pointer-events:none}
 @media(max-height:460px){body{font-size:15px}.card p{display:none}#cards{min-height:130px}.diff{gap:4px}.tr .chip{min-height:40px;font-size:16px}.tr .chip img{width:24px;height:24px}.page{gap:8px;padding:14px 20px}#title button:not(.go){min-height:44px}}
 @media(prefers-reduced-motion:reduce){.raise.glow,.storm.ready,#wonStars i{animation:none}.raise.glow,.storm.ready{outline:4px solid var(--storm)}}
 @media(orientation:portrait) and (max-width:700px){#title h1 img{width:min(84vw,46vh)}#title{justify-content:flex-start;padding-top:calc(var(--t) + 3vh)}}
+.credits{display:flex;flex-wrap:wrap;gap:2px 26px;font-size:clamp(16px,2.6vmin,24px);text-shadow:0 2px 4px var(--ink),0 0 10px var(--ink)}.credits b{color:var(--storm)}#load .credits{justify-content:center}
+@media(max-height:460px){#title{gap:8px}#title h1 img{width:min(45vw,58vh)}#title .go{padding:9px 40px}}
