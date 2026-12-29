@@ -1,0 +1,12 @@
+# Sky-Necromancer
+
+A spooky, child-friendly touch game. You are Lord Voltmoor: raise an Army of the Dead, zap lightning, topple five villages.
+
+- **Play locally:** `python3 -m http.server 8613`, then open http://localhost:8613
+- **Change numbers and words** (villages, characters, difficulty 1-10, upgrades, mods): `js/data.js`
+- **Game rules:** `js/game.js` · **Drawing and lightning:** `js/world.js` · **Music and sounds:** `js/audio.js` · **Screens and touch:** `js/main.js`
+- **Artwork:** prompts in `tools/prompts.txt`, painted sheets in `art-src/`, game-ready pictures in `assets/`
+- **After any change:** bump `VERSION` in `sw.js`, or pinned iPads keep showing the old version
+- No build step. Host the folder on any https static host.
+
+Uses three.js (MIT) and the Andika and Jolly Lodger fonts (SIL OFL).

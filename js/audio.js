@@ -1,0 +1,129 @@
+// Spooky music and sound effects, all made live with Web Audio (no sound files, works offline).
+let ac, master, musicBus, sfxBus, echo, noiseBuf, timer = null, song = null, step = 0, nextT = 0, wanted = null;
+const on = { music: true, sfx: true };
+const HARM = [0, 2, 3, 5, 7, 8, 11];
+
+// Tunes are written as scale steps: 0 = home note, 7 = one octave up, "." = hold/rest, "|" = bar line.
+const SONGS = {
+  title: { bpm: 76, beats: 3, root: 50, lead: 'organ', bass: 'waltz', pad: true, chords: [0, 5, 3, 4, 0, 3, 4, 0],
+    mel: '7 . . . 6 7|5 . . . 4 .|3 . 5 . 7 .|6 . . . 4 .|7 . 9 . 8 7|5 . 7 . 3 .|4 . 6 . 8 .|7 . . . . .' },
+  hollow: { bpm: 92, beats: 4, root: 57, lead: 'box', bass: 'creep', pad: true, chords: [0, 0, 5, 4, 0, 3, 4, 0],
+    mel: '7 . 4 . 9 . 8 7|4 . . 2 4 . . .|5 . 7 . 9 . 7 5|6 . . 8 6 . 4 .|7 . 4 . 9 . 11 9|10 . 8 . 5 . 7 .|6 7 8 . 6 . 4 .|7 . . . . . . .' },
+  candle: { bpm: 80, beats: 4, root: 52, lead: 'wail', bass: 'creep', pad: true, chords: [0, 3, 0, 4, 5, 3, 4, 0],
+    mel: '7 . . . 8 . 7 .|5 . . . . . 3 .|4 . . . 7 . 6 .|4 . . . . . . .|9 . . . 7 . 5 .|8 . . . 5 . 7 .|6 . . . 8 . 6 .|7 . . . . . . .' },
+  carnival: { bpm: 138, beats: 3, root: 55, lead: 'calliope', bass: 'waltz', chords: [0, 0, 4, 4, 3, 0, 4, 0],
+    mel: '7 . 6 7 9 .|11 . 9 . 7 .|8 . 7 8 6 .|4 . 6 . 8 .|10 . 8 . 5 .|9 8 7 . 4 .|6 7 8 . 6 .|7 . 4 . 7 .' },
+  snow: { bpm: 72, beats: 4, root: 59, lead: 'glass', bass: 'drone', pad: true, chords: [0, 5, 3, 0, 5, 3, 4, 0],
+    mel: '4 . 7 . 9 . . .|. . 7 . 5 . . .|3 . 5 . 7 . 10 .|9 . . . . . 7 .|12 . . . 9 . 7 .|10 . . . 7 . 5 .|6 . 8 . 11 . . .|7 . . . . . . .' },
+  castle: { bpm: 104, beats: 4, root: 50, lead: 'organ', bass: 'march', drum: true, chords: [0, 0, 3, 4, 0, 5, 4, 0],
+    mel: '0 . 4 4 7 . 4 .|9 . 8 7 6 . 4 .|5 . 3 5 7 . 5 .|6 . 4 6 8 . . .|7 . 7 8 9 . 7 .|5 . 7 9 12 . 9 .|8 . 6 . 4 . 6 .|7 . . . 0 . . .' },
+  boss: { bpm: 146, beats: 4, root: 48, lead: 'organ', bass: 'march', drum: true, pad: true, chords: [0, 0, 5, 4, 0, 3, 4, 4],
+    mel: '7 . 7 8 7 . 4 .|7 . 9 . 8 . 6 .|5 7 9 . 12 . 9 .|11 . 8 . 6 . 4 .|7 9 7 . 9 11 9 .|10 . 8 . 10 . 12 .|11 . 13 . 11 . 8 .|6 . 8 . 11 . 6 .' },
+};
+for (const s of Object.values(SONGS)) s.notes = s.mel.split('|').flatMap(b => b.trim().split(/\s+/)).map(x => x === '.' ? null : +x);
+
+const hz = m => 440 * 2 ** ((m - 69) / 12);
+const deg = (root, d) => root + HARM[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7);
+
+export function unlockAudio() {
+  if (!ac) {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    ac = new AC();
+    master = ac.createDynamicsCompressor(); master.connect(ac.destination);
+    musicBus = ac.createGain(); sfxBus = ac.createGain(); musicBus.connect(master); sfxBus.connect(master);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    // A big, empty haunted hall
+    echo = ac.createConvolver(); const len = ac.sampleRate * 2.4, ir = ac.createBuffer(2, len, ac.sampleRate);
+    for (let c = 0; c < 2; c++) { const q = ir.getChannelData(c); for (let i = 0; i < len; i++) q[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
+    echo.buffer = ir; const wet = ac.createGain(); wet.gain.value = .5; echo.connect(wet); wet.connect(master);
+    applyVolumes();
+  }
+  if (ac.state !== 'running') ac.resume().catch(() => {});
+  if (wanted && song !== SONGS[wanted]) play(wanted);
+}
+function applyVolumes() { if (!ac) return; musicBus.gain.setTargetAtTime(on.music ? .5 : 0, ac.currentTime, .05); sfxBus.gain.setTargetAtTime(on.sfx ? .8 : 0, ac.currentTime, .02); }
+export function setSound(kind, v) { on[kind] = v; applyVolumes(); }
+export function sleepAudio(s) { if (ac) (s ? ac.suspend() : ac.resume()).catch(() => {}); }
+
+export function play(name) {
+  wanted = name; if (!ac) return;
+  song = SONGS[name]; step = 0; nextT = ac.currentTime + .08;
+  if (!timer) timer = setInterval(tick, 40);
+}
+function tick() {
+  if (!song || ac.state !== 'running') return;
+  if (nextT < ac.currentTime - .3) nextT = ac.currentTime + .05;
+  const eighth = 30 / song.bpm;
+  while (nextT < ac.currentTime + .16) { if (on.music) playStep(song, step, nextT, eighth); step++; nextT += eighth; }
+}
+
+function voice(type, f, t, dur, vol, { a = .008, detune = 0, cut = 0, wet = .3, bus = musicBus, vib = 0, slide = 0, hold = false } = {}) {
+  const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.detune.value = detune;
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, slide), t + dur);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + a);
+  if (hold) g.gain.setValueAtTime(vol, t + Math.max(a, dur * .7));
+  g.gain.exponentialRampToValueAtTime(.0004, t + dur);
+  let n = o; if (cut) { const q = ac.createBiquadFilter(); q.type = 'lowpass'; q.frequency.value = cut; o.connect(q); n = q; }
+  if (vib) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 5.4; lg.gain.value = vib; l.connect(lg); lg.connect(o.detune); l.start(t); l.stop(t + dur); }
+  n.connect(g); g.connect(bus);
+  if (wet) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); const gate = ac.createGain(); gate.gain.value = on[bus === musicBus ? 'music' : 'sfx'] ? 1 : 0; w.connect(gate); gate.connect(echo); }
+  o.start(t); o.stop(t + dur + .02);
+}
+function hiss(t, dur, vol, type, f0, f1, { bus = sfxBus, q = 1, a = .003, wet = 0 } = {}) {
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf; s.loop = true;
+  f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + a); g.gain.exponentialRampToValueAtTime(.0004, t + dur);
+  s.connect(f); f.connect(g); g.connect(bus); if (wet && on.sfx) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(echo); }
+  s.start(t, Math.random()); s.stop(t + dur + .02);
+}
+
+const LEADS = {
+  box: (f, t, d) => { voice('sine', f * 2, t, 1.5, .16, { wet: .6 }); voice('sine', f * 6.02, t, .35, .04, { wet: .6 }); },
+  glass: (f, t, d) => { voice('sine', f, t, 2.4, .15, { a: .03, wet: .9 }); voice('triangle', f * 2.003, t, 1.4, .05, { wet: .9 }); },
+  wail: (f, t, d) => { voice('sine', f, t, d * 1.2, .17, { a: .16, vib: 28, wet: .8, hold: true }); },
+  organ: (f, t, d) => { for (const [m, v] of [[1, .07], [2, .05], [3, .02], [.5, .06]]) voice('sine', f * m, t, d * 1.05, v * 1.4, { a: .02, wet: .5, hold: true }); voice('sawtooth', f, t, d, .022, { cut: 1500, hold: true }); },
+  calliope: (f, t, d) => { voice('square', f, t, d * .9, .045, { a: .02, detune: 14, vib: 16, cut: 2600, wet: .35, hold: true }); voice('triangle', f * 2, t, d * .9, .06, { a: .02, detune: -16, wet: .35, hold: true }); },
+};
+function playStep(s, i, t, e) {
+  const per = s.beats * 2, k = i % s.notes.length, pos = k % per, chord = s.chords[Math.floor(k / per) % s.chords.length], verse = Math.floor(i / s.notes.length) % 3;
+  const n = s.notes[k];
+  if (n !== null && verse !== 2 || (n !== null && pos === 0)) { let len = 1; while (len < 8 && s.notes[(k + len) % s.notes.length] === null) len++; LEADS[s.lead](hz(deg(s.root, n) + (verse === 1 && s.lead === 'box' ? 12 : 0)), t, len * e); }
+  const b = x => hz(deg(s.root - 24, chord + x));
+  if (s.bass === 'waltz') { if (pos === 0) voice('triangle', b(0), t, .5, .24, { wet: .1 }); else if (pos % 2 === 0) for (const x of [7, 9, 11]) voice('triangle', b(x), t, .2, .06, { wet: .2 }); }
+  if (s.bass === 'creep') { if (pos === 0 || pos === 3 || pos === 6) voice('triangle', b(pos === 3 ? 4 : 0), t, .4, .2, { cut: 700, wet: .2 }); if (pos === 4) voice('sine', b(9), t, .3, .07); }
+  if (s.bass === 'march') { if (pos % 2 === 0) voice('sawtooth', b(pos === 4 ? 4 : 0), t, .3, .11, { cut: 520 }); else voice('sawtooth', b(7), t, .14, .05, { cut: 700 }); }
+  if (s.bass === 'drone' && pos === 0) { voice('sine', b(0), t, e * per, .2, { a: .4, hold: true }); hiss(t, e * per, .035, 'bandpass', 400 + 300 * Math.random(), 700, { bus: musicBus, q: 6, a: 1.2 }); }
+  if (s.pad && pos === 0) for (const x of [7, 9, 11]) voice('sawtooth', b(x), t, e * per * 1.05, .018, { a: .5, cut: 620, vib: 7, wet: .6, hold: true });
+  if (s.drum) { if (pos === 0 || pos === 4) voice('sine', 110, t, .24, .4, { slide: 40, wet: 0 }); if (pos === 2 || pos === 6) hiss(t, .13, .1, 'highpass', 1500, 2500, { bus: musicBus }); if (pos % 2) hiss(t, .04, .03, 'highpass', 7000, 8000, { bus: musicBus }); }
+}
+
+const S = (type, f, dur, vol, o = {}) => voice(type, f, ac.currentTime + (o.at || 0), dur, vol, { bus: sfxBus, wet: .15, ...o });
+const N = (dur, vol, type, a, b, o = {}) => hiss(ac.currentTime + (o.at || 0), dur, vol, type, a, b, o);
+const last = {};
+const FX = {
+  zap() { N(.09, .55, 'highpass', 5000, 1200); N(.5, .4, 'lowpass', 2600, 120, { wet: .5 }); S('sawtooth', 1400, .13, .09, { slide: 90 }); },
+  thunder() { N(.12, .8, 'highpass', 3000, 900); N(2.4, .95, 'lowpass', 900, 50, { wet: .9 }); N(1.3, .5, 'lowpass', 300, 45, { at: .35 }); S('sine', 70, 1.4, .45, { slide: 28 }); },
+  empty() { S('square', 130, .09, .05); },
+  raise() { S('sawtooth', 55, .8, .18, { slide: 170, cut: 700, wet: .6 }); S('sine', 220, .7, .1, { slide: 660, vib: 60, wet: .8, at: .1 }); N(.6, .25, 'lowpass', 300, 900); },
+  bonk() { S('triangle', 260, .1, .2, { slide: 110 }); N(.05, .15, 'bandpass', 1500, 800); },
+  clack() { S('square', 900, .04, .04, { slide: 500 }); S('square', 700, .04, .04, { slide: 400, at: .05 }); },
+  splat() { N(.16, .35, 'lowpass', 1600, 250); S('sine', 240, .12, .12, { slide: 80 }); },
+  poof() { N(.3, .28, 'bandpass', 900, 2600, { q: .7 }); S('sine', 520, .28, .14, { slide: 1300, wet: .4 }); },
+  hurt() { S('sawtooth', 210, .22, .16, { slide: 90, cut: 1200 }); },
+  crash() { N(1.1, .8, 'lowpass', 1400, 70, { wet: .4 }); for (let i = 0; i < 6; i++) S('triangle', 90 + Math.random() * 220, .1, .18, { at: i * .09, slide: 60 }); },
+  candy() { S('sine', 988, .1, .12); S('sine', 1319, .2, .12, { at: .07 }); },
+  jump() { S('sine', 240, .2, .14, { slide: 560 }); },
+  gold() { [0, 4, 7, 12, 16].forEach((x, i) => S('triangle', hz(72 + x), .35, .14, { at: i * .07, wet: .5 })); },
+  bell() { for (const [m, v] of [[1, .4], [2.02, .2], [2.97, .15], [4.1, .08]]) S('sine', 147 * m, 3, v, { wet: .8 }); },
+  slam() { S('sine', 120, .5, .7, { slide: 30 }); N(.4, .5, 'lowpass', 700, 80); },
+  laugh() { for (let i = 0; i < 7; i++) S('sawtooth', (330 - i * 16) * (i % 2 ? 1 : 1.18), .12, .1, { at: i * .13, slide: 190, cut: 1500, wet: .6 }); },
+  tap() { S('triangle', 520, .06, .1, { slide: 700 }); },
+  buy() { [0, 5, 9].forEach((x, i) => S('triangle', hz(67 + x), .2, .14, { at: i * .06 })); },
+  win() { [0, 3, 7, 12, 11, 12, 15].forEach((x, i) => { S('triangle', hz(62 + x), .5, .16, { at: i * .16, wet: .6 }); S('sawtooth', hz(50 + x), .4, .06, { at: i * .16, cut: 1200 }); }); },
+  lose() { [12, 8, 7, 3, 0].forEach((x, i) => S('triangle', hz(50 + x), .6, .18, { at: i * .24, wet: .6 })); },
+};
+export function sfx(name, gap = .05) {
+  if (!ac || !on.sfx || ac.state !== 'running') return;
+  if (ac.currentTime - (last[name] ?? -9) < gap) return; last[name] = ac.currentTime; FX[name]();
+}

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sky-Necromancer</title>
+<meta name="claude:search" content="Sky-Necromancer is a spooky, child-friendly 3D action game for touch screens. You play Lord Voltmoor, a storm necromancer who raises skeletons, ghosts and skeleton clowns from graves, zaps lightning from his staff and topples five storybook villages. Painted pop-up-book characters, Halloween music, ten difficulty levels, upgrades and silly mods.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1d0f2b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sky-Necro">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="world"></canvas>
+<div id="floats" aria-hidden="true"></div>
+
+<div id="hud" hidden>
+  <div class="tl"><div class="bar hp" role="img" aria-label="Health"><i id="hp"></i><svg viewBox="0 0 24 24"><path d="M12 21C5 15 2 11.500 2 7.800 2 4.800 4.300 3 6.800 3 9 3 11 4.300 12 6.300 13 4.300 15 3 17.200 3 19.700 3 22 4.800 22 7.800 22 11.500 19 15 12 21Z"/></svg></div><div class="bar en" role="img" aria-label="Lightning"><i id="en"></i><svg viewBox="0 0 24 24"><path d="M14 1 4 14h7l-2 9 11-14h-7z"/></svg></div></div>
+  <div class="tc"><div id="goal"></div><div id="boss" hidden><b id="bossName"></b><div class="bar bs"><i id="bossHp"></i></div></div></div>
+  <div class="tr"><span class="chip"><img src="assets/corn.webp" alt="Candy"><b id="candy">0</b></span><span class="chip"><img src="assets/skeleton.webp" alt="Army"><b id="army">0</b></span><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button></div>
+  <div id="say" aria-live="polite"></div>
+  <div id="stick" class="ghost"><i></i></div>
+  <div id="pad" class="pad">
+    <button id="bStorm" class="act storm" aria-label="Mega storm"><svg viewBox="0 0 48 48"><path class="f" d="M13 27a9 9 0 0 1 1-18 12 12 0 0 1 22 3 8 8 0 0 1 0 15z"/><path class="z" d="m20 25-6 10h6l-3 9 11-13h-6l4-6zM35 27l-4 7h4l-2 7 8-10h-4l2-4z"/></svg><span>Storm</span></button>
+    <button id="bJump" class="act jump" aria-label="Jump"><svg viewBox="0 0 48 48"><path class="f" d="M24 5 41 23H31v11H17V23H7z"/><path class="z" d="M15 38h18v5H15z"/></svg><span>Jump</span></button>
+    <button id="bRaise" class="act raise" aria-label="Raise the dead"><svg viewBox="0 0 48 48"><path class="f" d="M24 4C12 4 6 12 6 21c0 6 3 9 6 11v7h24v-7c3-2 6-5 6-11 0-9-6-17-18-17z"/><circle class="k" cx="16.500" cy="22" r="5"/><circle class="k" cx="31.500" cy="22" r="5"/><path class="k" d="m24 27 3 5h-6zM18 35h2v5h-2zM23 35h2v5h-2zM28 35h2v5h-2z"/></svg><span>Raise</span></button>
+    <button id="bZap" class="act zap" aria-label="Zap lightning"><svg viewBox="0 0 48 48"><path class="z" d="M29 2 8 27h13l-4 19 23-27H26z"/></svg><span>Zap</span></button>
+    <button id="bArmy" class="act army" aria-label="Army orders"><span id="armyWord">Attack!</span></button>
+  </div>
+</div>
+
+<main id="screens">
+  <section id="load" class="screen on"><h1>Sky-Necromancer</h1><div class="bar big"><i id="loadBar"></i></div><p>Waking the dead...</p></section>
+  <section id="title" class="screen"><h1>Sky-<br>Necromancer</h1><button class="go" data-go="map">Play</button><div class="row"><button data-go="shop">Powers</button><button data-go="mods">Mods</button><button data-go="help">How to play</button><button data-go="opts">Settings</button></div></section>
+  <section id="story" class="screen"><div class="page"><p id="storyText"></p><button class="go" id="storyNext">Next</button></div></section>
+  <section id="map" class="screen sheet"><header><button data-go="title">Back</button><h2>Pick a village</h2><span class="chip star"><b id="starCount"></b></span></header>
+    <div id="cards"></div>
+    <div class="diff"><p>How hard? <b id="diffName"></b></p><div id="diffs" role="radiogroup" aria-label="Difficulty"></div></div></section>
+  <section id="shop" class="screen sheet"><header><button data-go="back">Back</button><h2>Powers</h2><span class="chip"><img src="assets/corn.webp" alt="Candy"><b class="bank"></b></span></header><div id="ups" class="grid"></div></section>
+  <section id="mods" class="screen sheet"><header><button data-go="back">Back</button><h2>Mods</h2><span class="chip star"><b class="starCount2"></b></span></header><h3>Lightning color</h3><div id="colors" class="row left"></div><h3>Silly switches</h3><div id="modList" class="grid"></div></section>
+  <section id="help" class="screen sheet"><header><button data-go="back">Back</button><h2>How to play</h2><span></span></header><div class="grid" id="helpList"></div></section>
+  <section id="opts" class="screen sheet"><header><button data-go="back">Back</button><h2>Settings</h2><span></span></header><div class="grid" id="optList"></div></section>
+  <section id="paused" class="screen dim"><div class="page"><h2>Paused</h2><button class="go" id="resume">Keep playing</button><div class="row"><button id="restart">Start over</button><button data-go="opts">Settings</button><button id="quit">Leave village</button></div></div></section>
+  <section id="won" class="screen dim"><div class="page"><h2 id="wonTitle"></h2><div id="wonStars"></div><p id="wonText"></p><p id="wonNew" class="new"></p><button class="go" id="nextBtn">Next</button><div class="row"><button data-go="shop">Powers</button><button data-go="map">Villages</button></div></div></section>
+  <section id="lost" class="screen dim"><div class="page"><h2>Bonked!</h2><p id="lostText"></p><button class="go" id="again">Try again</button><div class="row"><button id="easier">Make it easier</button><button data-go="shop">Powers</button><button data-go="map">Villages</button></div></div></section>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
