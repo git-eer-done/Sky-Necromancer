@@ -5,8 +5,9 @@ const HARM = [0, 2, 3, 5, 7, 8, 11];
 
 // Tunes are written as scale steps: 0 = home note, 7 = one octave up, "." = hold/rest, "|" = bar line.
 const SONGS = {
-  title: { bpm: 76, beats: 3, root: 50, lead: 'organ', bass: 'waltz', pad: true, chords: [0, 5, 3, 4, 0, 3, 4, 0],
-    mel: '7 . . . 6 7|5 . . . 4 .|3 . 5 . 7 .|6 . . . 4 .|7 . 9 . 8 7|5 . 7 . 3 .|4 . 6 . 8 .|7 . . . . .' },
+  // The necromancer's theme for the menus: a slow graveyard choir, a tolling bell, a heartbeat and wind.
+  title: { bpm: 66, beats: 4, root: 50, lead: 'choir', bass: 'crypt', chords: [0, 0, 5, 4, 0, 3, 4, 4, 5, 3, 0, 4, 5, 1, 4, 0],
+    mel: '4 . . . 5 . 4 .|2 . . . . . 1 2|2 . . . 5 . 7 .|6 . . . 4 . . .|7 . . . 8 . 9 .|10 . 9 . 7 . 5 .|6 . . . 8 . 6 .|4 . . . . . . .|9 . . . 7 . 5 .|10 . . . 7 . 5 .|7 . 4 . 2 . 4 .|6 . . . . . 4 .|5 . 7 . 9 . 7 .|8 . 5 . 3 . 1 .|4 . 6 . 8 . 6 .|7 . . . . . . .' },
   hollow: { bpm: 92, beats: 4, root: 57, lead: 'box', bass: 'creep', pad: true, chords: [0, 0, 5, 4, 0, 3, 4, 0],
     mel: '7 . 4 . 9 . 8 7|4 . . 2 4 . . .|5 . 7 . 9 . 7 5|6 . . 8 6 . 4 .|7 . 4 . 9 . 11 9|10 . 8 . 5 . 7 .|6 7 8 . 6 . 4 .|7 . . . . . . .' },
   candle: { bpm: 80, beats: 4, root: 52, lead: 'wail', bass: 'creep', pad: true, chords: [0, 3, 0, 4, 5, 3, 4, 0],
@@ -47,6 +48,7 @@ export function setSound(kind, v) { on[kind] = v; applyVolumes(); }
 export function sleepAudio(s) { if (ac) (s ? ac.suspend() : ac.resume()).catch(() => {}); }
 
 export function play(name) {
+  if (name === wanted && song === SONGS[name]) return; // already playing: moving between menus must not restart it
   wanted = name; if (!ac) return;
   song = SONGS[name]; step = 0; nextT = ac.currentTime + .08;
   if (!timer) timer = setInterval(tick, 40);
@@ -79,6 +81,8 @@ function hiss(t, dur, vol, type, f0, f1, { bus = sfxBus, q = 1, a = .003, wet = 
 }
 
 const LEADS = {
+  // Ghostly "aah" voices, joined on some notes by a small music-box chime far above.
+  choir: (f, t, d) => { for (const [m, v, dt] of [[1, .055, -9], [1, .055, 9], [2, .02, 4]]) voice('sawtooth', f * m, t, d * 1.25, v, { a: .14, detune: dt, cut: 1150, vib: 20, wet: .8, hold: true }); voice('sine', f, t, d * 1.25, .09, { a: .1, vib: 20, wet: .8, hold: true }); voice('sine', f * 4, t, 1.6, .018, { wet: .9 }); },
   box: (f, t, d) => { voice('sine', f * 2, t, 1.5, .16, { wet: .6 }); voice('sine', f * 6.02, t, .35, .04, { wet: .6 }); },
   glass: (f, t, d) => { voice('sine', f, t, 2.4, .15, { a: .03, wet: .9 }); voice('triangle', f * 2.003, t, 1.4, .05, { wet: .9 }); },
   wail: (f, t, d) => { voice('sine', f, t, d * 1.2, .17, { a: .16, vib: 28, wet: .8, hold: true }); },
@@ -94,6 +98,14 @@ function playStep(s, i, t, e) {
   if (s.bass === 'creep') { if (pos === 0 || pos === 3 || pos === 6) voice('triangle', b(pos === 3 ? 4 : 0), t, .4, .2, { cut: 700, wet: .2 }); if (pos === 4) voice('sine', b(9), t, .3, .07); }
   if (s.bass === 'march') { if (pos % 2 === 0) voice('sawtooth', b(pos === 4 ? 4 : 0), t, .3, .11, { cut: 520 }); else voice('sawtooth', b(7), t, .14, .05, { cut: 700 }); }
   if (s.bass === 'drone' && pos === 0) { voice('sine', b(0), t, e * per, .2, { a: .4, hold: true }); hiss(t, e * per, .035, 'bandpass', 400 + 300 * Math.random(), 700, { bus: musicBus, q: 6, a: 1.2 }); }
+  if (s.bass === 'crypt') {
+    const bar = Math.floor(k / per);
+    if (pos === 0) { for (const [x, v] of [[0, .13], [7, .07]]) voice('sawtooth', b(x), t, e * per * 1.1, v, { a: .5, cut: 420, vib: 5, wet: .4, hold: true }); for (const x of [7, 9, 11]) voice('triangle', b(x), t, e * per * 1.1, .035, { a: .9, vib: 12, wet: .8, hold: true }); }
+    if (pos === 0 || pos === 1) voice('sine', pos ? 74 : 86, t, .3, pos ? .2 : .3, { slide: 38, wet: 0 }); // heartbeat
+    if (pos === 0 && bar % 4 === 0) for (const [m, v] of [[1, .15], [2.02, .09], [2.4, .07], [2.97, .05], [4.1, .03]]) voice('sine', hz(s.root) * m, t, 4.5 / Math.sqrt(m), v, { wet: .8 }); // the bell tolls
+    if (pos === 0 && bar % 2 === 1) hiss(t, e * per * 1.8, .05, 'bandpass', 350 + 250 * Math.random(), 900, { bus: musicBus, q: 7, a: 2 }); // wind
+    if (verse && pos % 2 === 1) voice('sine', b([, 14, , 16, , 18, , 16][pos]) * 2, t, 1.1, .03, { wet: .9 }); // chimes creep in later
+  }
   if (s.pad && pos === 0) for (const x of [7, 9, 11]) voice('sawtooth', b(x), t, e * per * 1.05, .018, { a: .5, cut: 620, vib: 7, wet: .6, hold: true });
   if (s.drum) { if (pos === 0 || pos === 4) voice('sine', 110, t, .24, .4, { slide: 40, wet: 0 }); if (pos === 2 || pos === 6) hiss(t, .13, .1, 'highpass', 1500, 2500, { bus: musicBus }); if (pos % 2) hiss(t, .04, .03, 'highpass', 7000, 8000, { bus: musicBus }); }
 }
@@ -104,6 +116,11 @@ const last = {};
 const FX = {
   zap() { N(.09, .55, 'highpass', 5000, 1200); N(.5, .4, 'lowpass', 2600, 120, { wet: .5 }); S('sawtooth', 1400, .13, .09, { slide: 90 }); },
   thunder() { N(.12, .8, 'highpass', 3000, 900); N(2.4, .95, 'lowpass', 900, 50, { wet: .9 }); N(1.3, .5, 'lowpass', 300, 45, { at: .35 }); S('sine', 70, 1.4, .45, { slide: 28 }); },
+  // Lightning right overhead: a tearing crackle, a bang, then a long roll that fades away.
+  crack() { for (let i = 0; i < 7; i++) N(.03 + Math.random() * .05, .3 + Math.random() * .4, 'highpass', 4500 + Math.random() * 3000, 1400, { at: i * .035 + Math.random() * .02 }); N(.35, 1, 'lowpass', 5000, 160, { at: .24, wet: .7 }); S('sine', 95, .9, .6, { at: .24, slide: 26 }); for (const [at, d, v] of [[.4, 1.6, .7], [1, 1.9, .5], [1.9, 2.4, .3]]) N(d, v, 'lowpass', 420, 60, { at, a: .25, wet: .6 }); },
+  // Thunder over the hills
+  rumble() { for (const [at, d, v] of [[0, 1.6, .5], [.7, 2, .42], [1.7, 2.4, .26]]) N(d, v, 'lowpass', 380, 55, { at, a: .3, wet: .6 }); },
+  ghost() { const f = 290 + Math.random() * 150; S('sine', f, 1.9, .07, { a: .5, slide: f * 1.7, vib: 45, wet: .9 }); S('triangle', f * 1.5, 1.6, .02, { a: .6, slide: f * 1.1, vib: 60, wet: .9, at: .3 }); N(1.8, .06, 'bandpass', 500, 1500, { a: .6, wet: .5 }); },
   empty() { S('square', 130, .09, .05); },
   raise() { S('sawtooth', 55, .8, .18, { slide: 170, cut: 700, wet: .6 }); S('sine', 220, .7, .1, { slide: 660, vib: 60, wet: .8, at: .1 }); N(.6, .25, 'lowpass', 300, 900); },
   bonk() { S('triangle', 260, .1, .2, { slide: 110 }); N(.05, .15, 'bandpass', 1500, 800); },

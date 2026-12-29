@@ -77,6 +77,11 @@ export class Glow {
   set(x, y, z) { this.mesh.position.set(x, this.ground ? .06 + y : y - this.s / 2, z); }
   kill() { level.remove(this.mesh); this.mat.dispose(); }
 }
+// A see-through ghost for the title scene. Below y = 0 the ground hides it, so it seems to climb out of the grave.
+export class Spirit {
+  constructor(h) { this.h = h; this.mat = new THREE.MeshBasicMaterial({ map: tex.ghost, color: 0xc9ffe9, transparent: true, opacity: 0, depthWrite: false, fog: false }); this.mesh = new THREE.Mesh(plane, this.mat); level.add(this.mesh); }
+  set(x, y, z, alpha, lean = 0, face = 1) { const i = tex.ghost.image; this.mesh.position.set(x, y, z); this.mesh.scale.set(this.h * i.width / i.height * face, this.h, 1); this.mesh.rotation.set(TILT, 0, lean); this.mat.opacity = alpha; }
+}
 
 export function buildLevel(v, mods) {
   scene.remove(level); level = new THREE.Group(); scene.add(level);

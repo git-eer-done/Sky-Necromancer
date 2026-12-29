@@ -88,3 +88,4 @@ button svg{display:block;pointer-events:none}
 @media(orientation:portrait) and (max-width:700px){#title h1 img{width:min(84vw,46vh)}#title{justify-content:flex-start;padding-top:calc(var(--t) + 3vh)}}
 .credits{display:flex;flex-wrap:wrap;gap:2px 26px;font-size:clamp(16px,2.6vmin,24px);text-shadow:0 2px 4px var(--ink),0 0 10px var(--ink)}.credits b{color:var(--storm)}#load .credits{justify-content:center}
 @media(max-height:460px){#title{gap:8px}#title h1 img{width:min(45vw,58vh)}#title .go{padding:9px 40px}}
+.haunt .sheet{background:rgba(29,15,43,.8)}

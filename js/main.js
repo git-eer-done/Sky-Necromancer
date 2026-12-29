@@ -1,5 +1,5 @@
 // Screens, buttons, touch controls and saving.
-import { initWorld, frame, watchSpeed, toScreen, toGround, buildLevel, Cutout, Glow, bolt, boom, stats } from './world.js';
+import { initWorld, frame, watchSpeed, toScreen, toGround, buildLevel, Cutout, Glow, Spirit, burst, bolt, boom, stats } from './world.js';
 import { Game } from './game.js';
 import { VILLAGES, UNDEAD, UPGRADES, MAX_UP, upCost, MODS, BOLT_COLORS, LEVEL_NAMES, STORY, GAME_NAME } from './data.js';
 import { unlockAudio, play, sfx, setSound, sleepAudio } from './audio.js';
@@ -15,7 +15,7 @@ document.title = GAME_NAME;
 function show(id) {
   if (id === 'back') id = trail.pop() || 'title'; else if (['shop', 'mods', 'help', 'opts'].includes(id)) trail.push(now); else trail = [];
   now = id; document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); $('hud').hidden = !(id === 'play'); paused = id !== 'play'; clearInput();
-  if (id === 'map') { drawMap(); play('title'); } if (id === 'title') { if (game) leave(); play('title'); } if (id === 'shop') drawShop(); if (id === 'mods') drawMods(); if (id === 'opts') drawOpts(); if (id === 'help') drawHelp();
+  if (id === 'map') { if (game) leave(); drawMap(); play('title'); } if (id === 'title') { if (game) leave(); play('title'); } if (id === 'shop') drawShop(); if (id === 'mods') drawMods(); if (id === 'opts') drawOpts(); if (id === 'help') drawHelp();
 }
 document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlockAudio(); if (!b.closest('#hud')) sfx('tap'); if (b.dataset.go) { if (b.dataset.go === 'map' && !save.story) return tell(); show(b.dataset.go); } });
 let page = 0; function tell() { page = 0; show('story'); $('storyText').textContent = STORY[0]; $('storyNext').textContent = 'Next'; }
@@ -55,7 +55,7 @@ const HELP = [['Walk', 'Put your thumb on the empty side and slide.', 'hero'], [
 function drawHelp() { $('helpList').innerHTML = HELP.map(([a, b, c]) => `<div class="item"><b>${a}</b><small>${b}</small><img class="who" src="assets/${c}.webp" alt=""></div>`).join(''); }
 
 // ---------- starting and ending a village ----------
-function start(i) { lastVillage = i; titleSet = null; game = new Game(i, save.diff, save, ui); window.__game = game; $('goal').innerHTML = game.homes.map(h => `<img src="assets/${h.spr.name}.webp" alt="">`).join(''); $('boss').hidden = true; tip = save.tips ? 99 : 0; tipT = .6; if (save.tips) ui.say(game.v.name + '!', 2); show('play'); }
+function start(i) { lastVillage = i; titleSet = null; document.body.classList.remove('haunt'); game = new Game(i, save.diff, save, ui); window.__game = game; $('goal').innerHTML = game.homes.map(h => `<img src="assets/${h.spr.name}.webp" alt="">`).join(''); $('boss').hidden = true; tip = save.tips ? 99 : 0; tipT = .6; if (save.tips) ui.say(game.v.name + '!', 2); show('play'); }
 function leave() { game = null; window.__game = null; setTitle(); }
 $('pause').onclick = () => show('paused'); $('resume').onclick = () => show('play'); $('restart').onclick = $('again').onclick = () => start(lastVillage); $('quit').onclick = () => { bank(); leave(); show('map'); };
 $('easier').onclick = () => { save.diff = Math.max(1, save.diff - 1); store(); start(lastVillage); };
@@ -124,15 +124,27 @@ document.addEventListener('touchend', unlockAudio, { passive: true });
 document.addEventListener('visibilitychange', () => { sleepAudio(document.hidden); if (document.hidden && now === 'play') show('paused'); });
 
 // ---------- title scene ----------
+const GRAVES = [[5.8, 11.2], [-4, 6.5], [1, 5], [10, 7.5]], calm = matchMedia('(prefers-reduced-motion:reduce)');
 function setTitle() {
   buildLevel(VILLAGES[1], { heads: false }); const put = (n, h, x, z, face = 1, dir = 1) => { const s = new Cutout(n, h, { face }); s.dir = dir; s.set(x, 0, z); return { s, x, z, p: Math.random() * 6 }; };
-  put('haunted', 9, -9, -8); put('candleshop', 7, 13, -9); put('tower', 11, 3, -13); put('tent', 7.500, -1, -11); for (const [x, z] of [[-4, 6.5], [1, 5], [10, 7.5]]) put('grave', 1.8, x, z);
+  put('haunted', 9, -9, -8); put('candleshop', 7, 13, -9); put('tower', 11, 3, -13); put('tent', 7.500, -1, -11); for (const [x, z] of GRAVES) put('grave', 1.8, x, z);
+  document.body.classList.add('haunt'); // menus turn slightly see-through while the graveyard is behind them
   const hero = put('hero_cast', 6.2, 5.6, 5.6); const g = new Glow(0xb07bff, 7, { opacity: .8 }); g.set(7.400, 6.4, 5.8); new Glow(0xb07bff, 20, { ground: true, opacity: .5 }).set(5.6, 0, 6);
-  titleSet = { t: 0, next: 1.2, hero, g, gang: [put('skeleton', 2.7, 1.6, 7.4), put('zombie', 2.8, 9.6, 6.2, 1, -1), put('ghost', 2.7, -1.6, 4.6), put('bonzo', 3, 12, 4.2, 1, -1), put('hound', 1.9, 3.2, 9)] };
+  titleSet = { t: 0, next: .5, strike: 0, claps: [], wake: .9, turn: 0, hero, g, spirits: GRAVES.map(([x, z], i) => ({ s: new Spirit(2.9 + i * .3), x, z, t: -1 })), gang: [put('skeleton', 2.7, 1.6, 7.4), put('zombie', 2.8, 9.6, 6.2, 1, -1), put('ghost', 2.7, -1.6, 4.6), put('bonzo', 3, 12, 4.2, 1, -1), put('hound', 1.9, 3.2, 9)] };
 }
 function titleTick(dt) {
   const T = titleSet; T.t += dt; for (const q of T.gang) { q.s.lean = Math.sin(T.t * 4 + q.p) * .09; q.s.set(q.x, Math.abs(Math.sin(T.t * 4 + q.p)) * .25, q.z); } T.hero.s.squash = 1 + Math.sin(T.t * 2) * .012; T.hero.s.set(5.6, 0, 5.6); T.g.size(6 + Math.sin(T.t * 11));
-  T.g.set(7.4, 6 + T.g.s * .1, 5.8); if ((T.next -= dt) <= 0) { T.next = 2 + Math.random() * 3; bolt([7 + Math.random() * 8 - 4, 17, 1], [7.4, 5.9, 5.8], BOLT_COLORS[save.color][1], .16, .5); boom(.8, .15); if (now === 'title') sfx('thunder', 6); }
+  T.g.set(7.4, 6 + T.g.s * .1, 5.8); const loud = !['load', 'won', 'lost', 'paused'].includes(now);
+  // Lightning: every other strike hits the staff, the rest land out in the village and rumble in late. Never more than two flashes a strike.
+  if ((T.next -= dt) <= 0) {
+    const near = T.strike++ % 2 === 0, c = BOLT_COLORS[save.color][1], x = -14 + Math.random() * 30, glare = calm.matches ? .2 : near ? 1 : .55; T.next = 4 + Math.random() * 3.5;
+    const hit = k => { if (near) bolt([7 + Math.random() * 8 - 4, 17, 1], [7.4, 5.9, 5.8], c, .17, .5); else bolt([x + 3, 26, -16], [x, 0, -16], c, .2, .45); boom(glare * k, near && !calm.matches ? .45 * k : 0); };
+    hit(1); T.claps.push([.4, () => hit(.6)], [near ? .06 : .9, () => { if (loud) sfx(near ? 'crack' : 'rumble', 2); }]);
+  }
+  for (const c of T.claps) c[0] -= dt; for (const c of T.claps.filter(q => q[0] <= 0)) c[1](); T.claps = T.claps.filter(q => q[0] > 0);
+  // Ghosts take turns climbing out of the graves, drifting up and fading away.
+  if ((T.wake -= dt) <= 0) { const q = T.spirits[T.turn++ % T.spirits.length]; T.wake = 2.6 + Math.random() * 1.6; if (q.t < 0) { q.t = 0; q.face = Math.random() > .5 ? 1 : -1; burst(q.x, .2, q.z + .3, 0x8dffcf, 22, 2.4, .4, 1.5, -1.2); if (loud) sfx('ghost', 1); } }
+  for (const q of T.spirits) if (q.t >= 0) { q.t += dt; const u = q.t / 7.5; if (u >= 1) { q.t = -1; q.s.set(q.x, -9, q.z, 0); continue; } const up = Math.min(1, q.t / 2.2), y = -q.s.h * (1 - up * (2 - up)) + Math.max(0, q.t - 1.6) ** 1.5 * .55; q.s.set(q.x + Math.sin(q.t * 1.5) * .5 * up, y, q.z + .25, .85 * Math.min(1, q.t * 2, (1 - u) * 2.6), Math.sin(q.t * 1.9) * .12, q.face); }
 }
 
 // ---------- go! ----------
@@ -142,5 +154,6 @@ let last = 0; function loop(t) {
   const still = !playing && !titleSet; frame(still ? 0 : dt, game ? game.me.x : innerWidth > innerHeight ? Math.min(4, (innerWidth / innerHeight - 1.1) * 3.6) : 4, game ? game.me.z : 6.5, playing);
 }
 applyOpts(); window.__sky = { stats, save, show, start };
-initWorld(canvas, p => { $('loadBar').style.width = p * 100 + '%'; }).then(() => { setTitle(); show('title'); requestAnimationFrame(loop); }).catch(e => { console.error(e); $('load').querySelector('p').textContent = 'Oh no, the game could not start. Close it and open it again.'; });
+initWorld(canvas, p => { $('loadBar').style.width = p * 100 + '%'; }).then(() => { // Phones only allow sound after a tap, so this button is what lets the music start with the title.
+  $('loadBar').parentNode.hidden = $('loadText').hidden = true; $('wake').hidden = false; $('wake').onclick = () => { setTitle(); show('title'); requestAnimationFrame(loop); }; }).catch(e => { console.error(e); $('load').querySelector('p').textContent = 'Oh no, the game could not start. Close it and open it again.'; });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
