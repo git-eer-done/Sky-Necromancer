@@ -1,27 +1,32 @@
 // The 3D pop-up-book world: painted cut-outs standing on a real 3D ground, plus lightning, sparks and weather.
 import * as THREE from '../vendor/three.module.min.js';
-export const MAP = { x0: -21, x1: 21, z0: -33, z1: 20 };
-const NAMES = ['hero', 'hero_cast', 'skeleton', 'zombie', 'ghost', 'bonzo', 'hound', 'giant', 'farmer', 'pan', 'baker', 'guard', 'clown', 'knight',
-  'barnaby', 'wick', 'ringo', 'frosta', 'mayor', 'cottage', 'barn', 'windmill', 'haunted', 'candleshop', 'tower', 'tent', 'funhouse', 'popcorn',
-  'cabin', 'igloo', 'watch', 'keep', 'gate', 'smithy', 'grave', 'tree', 'jacks', 'crypt', 'fence', 'pine', 'rubble', 'chest', 'corn'];
-const GROUNDS = ['ground_grass', 'ground_carnival', 'ground_snow', 'ground_cobble', 'sky'];
+import { CORE, SIZE } from './data.js';
+import { FRAMES } from './frames.js';
+export const MAP = { x0: -21, x1: 21, z0: -49, z1: 20 };
 const TILT = -.24, PITCH = .47;
 export const tex = {};
 let renderer, scene, camera, ground, path, sky, amb = new THREE.Color(), baseAmb = new THREE.Color(1, 1, 1), flash = 0, shake = 0, disco = false, time = 0;
 const mats = new Set(), camPos = new THREE.Vector3(), camDir = new THREE.Vector3();
 let level = new THREE.Group(), ratio = 1, slow = 0, weather = null, bigHeads = false;
 
+// Loads any pictures not in memory yet. Returns nothing at all if everything is already here.
+const loader = new THREE.TextureLoader();
+export function loadPictures(names, progress = () => {}) {
+  const miss = names.filter(n => !tex[n]); let done = 0; if (!miss.length) return null;
+  return Promise.all(miss.map(async n => {
+    let t; for (let go = 0; !t; go++) try { t = await loader.loadAsync(new URL(`../assets/${n}.webp`, import.meta.url).href); } catch (e) { if (go > 2) throw e; await new Promise(r => setTimeout(r, 400 * (go + 1))); } // patchy Wi-Fi: try again
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; if (n.startsWith('ground')) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(17, 17); }
+    t.userData.picture = true; tex[n] = t; renderer.initTexture(t); progress(++done / miss.length);
+  }));
+}
+export function dropPictures(keep) { for (const n in tex) if (tex[n].userData.picture && !CORE.includes(n) && !keep.includes(n)) { tex[n].dispose(); delete tex[n]; } }
+
 export async function initWorld(canvas, progress) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   ratio = Math.min(window.devicePixelRatio || 1, 2);
   scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x2c2147, 30, 78);
   camera = new THREE.PerspectiveCamera(48, 1, .5, 220);
-  const loader = new THREE.TextureLoader(); let done = 0; const all = [...NAMES, ...GROUNDS];
-  await Promise.all(all.map(async n => {
-    const t = await loader.loadAsync(new URL(`../assets/${n}.webp`, import.meta.url).href);
-    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; if (n.startsWith('ground')) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(17, 17); }
-    tex[n] = t; progress(++done / all.length);
-  }));
+  await loadPictures(CORE, progress);
   makeTextures();
   ground = new THREE.Mesh(new THREE.PlaneGeometry(170, 170).rotateX(-Math.PI / 2), track(new THREE.MeshBasicMaterial({ map: tex.ground_grass })));
   ground.position.z = -10; scene.add(ground);
@@ -39,11 +44,24 @@ function makeTextures() {
   tex.shadow = dot([[0, 'rgba(0,0,0,.55)'], [.6, 'rgba(0,0,0,.35)'], [1, 'rgba(0,0,0,0)']]);
   tex.pie = dot([[0, '#fffdf2'], [.55, '#fff3cf'], [.6, '#d98d3a'], [.88, '#a85c1e'], [.92, 'rgba(60,25,10,1)'], [1, 'rgba(60,25,10,0)']]);
   tex.snowball = dot([[0, '#fff'], [.75, '#cfe0ff'], [.9, '#6f86c9'], [1, 'rgba(60,70,130,0)']]);
+  tex.ball = dot([[0, '#fff'], [.5, '#d8d8d8'], [.8, '#8a8a8a'], [.9, 'rgba(40,30,50,1)'], [1, 'rgba(40,30,50,0)']]);
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.strokeStyle = '#fff'; g.lineWidth = 7; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.stroke(); g.fillStyle = 'rgba(255,255,255,.28)'; g.fill(); tex.ring = new THREE.CanvasTexture(c);
 }
 const track = (m, tint = 0xffffff) => { m.userData.tint = new THREE.Color(tint); m.userData.hit = 0; mats.add(m); return m; };
 
 const plane = new THREE.PlaneGeometry(1, 1).translate(0, .5, 0);
+// People get a bendy plane: the shader sways robes, swings legs and leans bodies, on top of the painted walking poses.
+const rigPlane = new THREE.PlaneGeometry(1, 1, 8, 12).translate(0, .5, 0);
+function rig(m) {
+  const u = m.userData.rig = { rig: { value: new THREE.Vector4() }, legs: { value: 0 } };   // rig = step, sway, bend, clock
+  m.onBeforeCompile = sh => { Object.assign(sh.uniforms, u); sh.vertexShader = 'uniform vec4 rig;uniform float legs;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    float up=position.y,low=1.-smoothstep(0.,.36,up),side=clamp(position.x*6.,-1.,1.);
+    transformed.x+=rig.y*sin(rig.x-up*2.6)*up*.05;
+    transformed.x+=legs*side*sin(rig.x)*low*.1; transformed.y+=legs*max(0.,side*cos(rig.x))*low*.07;
+    transformed.x+=rig.z*up*up*.3;
+    transformed.x+=sin(rig.w*.9+up*3.)*up*.009+sin(rig.w*4.+up*9.)*abs(position.x)*.014; transformed.y+=up*.011*sin(rig.w*2.);`); };
+  m.customProgramCacheKey = () => 'rig'; return m;
+}
 const headPlane = (() => { const g = new THREE.PlaneGeometry(1, 1, 8, 10).translate(0, .5, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), k = Math.max(0, Math.min(1, (y - .5) / .18)); p.setX(i, p.getX(i) * (1 + .7 * k)); p.setY(i, y + Math.max(0, y - .55) * .75); } return g; })();
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const shadowMat = () => shadowMat.m ??= new THREE.MeshBasicMaterial({ map: tex.shadow, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -54,15 +72,17 @@ export class Cutout {
   constructor(name, h, { face = 1, own = true, shadow = 1, tint = 0xffffff, person = false } = {}) {
     this.name = name; this.h = h; this.native = face; this.dir = face; this.own = own; this.stretch = 1; this.squash = 1; this.lean = 0; this.scale = 1;
     const make = () => track(new THREE.MeshBasicMaterial({ map: tex[name], alphaTest: .45, alphaToCoverage: true, side: THREE.DoubleSide }), tint);
-    this.mat = own ? make() : (statics[name + tint] ??= make());
-    this.mesh = new THREE.Mesh(person && bigHeads ? headPlane : plane, this.mat); this.mesh.rotation.order = 'XYZ'; level.add(this.mesh);
+    this.off = 0; this.fh = 1; this.mat = own ? (person ? rig(make()) : make()) : (statics[name + tint] ??= make());
+    this.mesh = new THREE.Mesh(person ? (bigHeads ? headPlane : rigPlane) : plane, this.mat); this.mesh.rotation.order = 'XYZ'; level.add(this.mesh);
     if (shadow) { this.sh = new THREE.Mesh(flat, shadowMat()); this.shw = shadow; level.add(this.sh); }
     this.set(0, 0, 0);
   }
-  get w() { const i = tex[this.name].image; return this.h * i.width / i.height; }
-  show(name) { if (name !== this.name) { this.name = name; this.mat.map = tex[name]; } }
+  get w() { return this.base ??= this.h * tex[this.name].image.width / tex[this.name].image.height; }
+  show(name) { if (name !== this.name && tex[name]) { this.w; this.name = name; this.mat.map = tex[name]; [this.fh, this.off, this.drop = 0] = FRAMES[name] || [1, 0]; } }
+  // step = where in the walk, sway = how much to swing, bend = lean into a blow (+ is forward), clock = seconds
+  pose(step, sway, bend, clock, legs = 0) { const u = this.mat.userData.rig; if (u) { u.rig.value.set(step, sway, bend * this.native, clock); u.legs.value = legs; } }
   set(x, y, z) {
-    const s = this.scale, w = this.w * s; this.mesh.position.set(x, y, z); this.mesh.scale.set(w * this.dir * this.native * this.stretch, this.h * s * this.squash, 1); this.mesh.rotation.set(TILT, 0, this.lean);
+    const s = this.scale, w = this.w * s, i = tex[this.name].image, fh = this.h * this.fh * s; this.mesh.position.set(x - this.off * fh * this.dir, y - (this.drop || 0) * this.h * s, z); this.mesh.scale.set(fh * i.width / i.height * this.dir * this.native * this.stretch, fh * this.squash, 1); this.mesh.rotation.set(TILT, 0, this.lean);
     if (this.sh) { const k = Math.min(w, this.h * s) * .85 * this.shw / (1 + Math.max(0, y) * .25); this.sh.position.set(x, .03, z + .05); this.sh.scale.set(k, 1, k * .5); this.sh.visible = y > -this.h * s * .6; }
   }
   hit() { this.mat.userData.hit = 1; }
@@ -86,20 +106,20 @@ export class Spirit {
 export function buildLevel(v, mods) {
   scene.remove(level); level = new THREE.Group(); scene.add(level);
   for (const m of [...mats]) if (m !== ground.material) { mats.delete(m); m.dispose(); } for (const k in statics) delete statics[k];
-  baseAmb.set(v.amb); scene.fog.color.set(v.fog); sky.material.color.set(v.amb).lerp(new THREE.Color(1, 1, 1), .3); ground.material.map = tex[v.ground]; weather = v.weather; disco = !!mods.disco; bigHeads = !!mods.heads; flash = shake = 0;
+  baseAmb.set(v.amb); scene.fog.color.set(v.fog); sky.material.color.set(v.amb).lerp(new THREE.Color(1, 1, 1), .3); ground.material.map = tex[v.ground]; sky.material.map = tex[v.sky || 'sky']; sky.material.needsUpdate = true; weather = v.weather; disco = !!mods.disco; bigHeads = !!mods.heads; flash = shake = 0;
   let seed = 7 + v.id.length * 31; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   // trodden path from the graveyard to the bell tower, and a dark yard under each home
-  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), W = 64, px = x => (x + W / 2) / W * S, pz = z => (z + 40) / W * S; g.lineCap = 'round';
-  g.filter = 'none'; for (const [w, a] of [[46, .1], [34, .13], [22, .16]]) { g.strokeStyle = v.id === 'snow' ? `rgba(120,130,190,${a})` : `rgba(214,170,120,${a})`; g.lineWidth = w; g.beginPath(); g.moveTo(px(0), pz(20)); g.bezierCurveTo(px(-6), pz(6), px(8), pz(-10), px(0), pz(-30)); g.stroke(); }
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), W = 80, px = x => (x + W / 2) / W * S, pz = z => (z + 58) / W * S; g.lineCap = 'round';
+  g.filter = 'none'; for (const [w, a] of [[46, .1], [34, .13], [22, .16]]) { g.strokeStyle = `rgba(${v.path || (v.id === 'snow' ? '120,130,190' : '214,170,120')},${a})`; g.lineWidth = w; g.beginPath(); g.moveTo(px(0), pz(20)); g.bezierCurveTo(px(-6), pz(6), px(8), pz(-10), px(0), pz(-22)); g.bezierCurveTo(px(-7), pz(-32), px(5), pz(-38), px(0), pz(-46)); g.stroke(); }
   for (const [, x, z] of v.homes) { const r = g.createRadialGradient(px(x), pz(z), 0, px(x), pz(z), 44); r.addColorStop(0, 'rgba(20,8,30,.5)'); r.addColorStop(1, 'rgba(20,8,30,0)'); g.fillStyle = r; g.fillRect(px(x) - 44, pz(z) - 44, 88, 88); }
-  const pt = new THREE.CanvasTexture(c); pt.colorSpace = THREE.SRGBColorSpace; path = new THREE.Mesh(new THREE.PlaneGeometry(W, W).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: pt, transparent: true, depthWrite: false })); path.position.set(0, .015, -8); level.add(path);
+  const pt = new THREE.CanvasTexture(c); pt.colorSpace = THREE.SRGBColorSpace; path = new THREE.Mesh(new THREE.PlaneGeometry(W, W).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: pt, transparent: true, depthWrite: false })); path.position.set(0, .015, -18); level.add(path);
   // forest edge
   const put = (n, h, x, z) => { const s = new Cutout(n, h, { own: false, face: rnd() > .5 ? 1 : -1 }); s.dir = 1; s.set(x, 0, z); };
-  const size = { tree: 7, pine: 7.5, jacks: 2, crypt: 4.4 };
+  const size = SIZE, deco = v.deco || 'jacks';
   for (let z = MAP.z0; z < MAP.z1 + 2; z += 4.4) for (const s of [-1, 1]) { const n = v.trees[Math.floor(rnd() * 3)]; put(n, size[n] * (.8 + rnd() * .5), s * (MAP.x1 + 1.5 + rnd() * 3), z + rnd() * 2); put(v.trees[0], size[v.trees[0]] * (1 + rnd() * .4), s * (MAP.x1 + 8 + rnd() * 5), z + rnd() * 3); }
   for (let x = -30; x <= 30; x += 4.2) if (Math.abs(x) > 1) { put(v.trees[0], size[v.trees[0]] * (1 + rnd() * .5), x, MAP.z0 - 3 - rnd() * 5); }
   for (let x = -18; x <= 18; x += 5.4) if (Math.abs(x) > 3) put('fence', 1.7, x, 5.2);
-  for (const [x, z] of [[-18, 1], [18, 2], [-6, -8], [6, -18], [-7, -26], [18, -27]]) { put('jacks', 1.7, x, z); new Glow(0xff8a2e, 5, { ground: true, opacity: .5 }).set(x, 0, z + .4); }
+  for (const [x, z] of [[-18, 1], [18, 2], [-6, -8], [6, -18], [-7, -26], [18, -27], [-18, -36], [7, -33], [-4, -42]]) { put(deco, size[deco] * .85, x, z); new Glow(deco === 'jacks' ? 0xff8a2e : v.fog, 5, { ground: true, opacity: .5 }).set(x, 0, z + .4); }
 }
 
 // ---------- lightning ----------
@@ -128,7 +148,7 @@ export function bolt(from, to, color, width = .09, life = .24) {
 export function boom(power, shakeAmt = 0) { flash = Math.max(flash, power); shake = Math.max(shake, shakeAmt); }
 
 // ---------- sparks and weather ----------
-const MAXP = 900; let pts, pi = 0; const pv = new Float32Array(MAXP * 3), pl = new Float32Array(MAXP), pm = new Float32Array(MAXP), pg = new Float32Array(MAXP);
+const MAXP = 1400; let pts, pi = 0; const pv = new Float32Array(MAXP * 3), pl = new Float32Array(MAXP), pm = new Float32Array(MAXP), pg = new Float32Array(MAXP);
 function makeParticles() {
   const g = new THREE.BufferGeometry(); for (const [n, s] of [['position', 3], ['color', 3], ['size', 1]]) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(MAXP * s), s));
   pts = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { map: { value: tex.glow }, k: { value: 1 } },
@@ -141,13 +161,19 @@ export function spark(x, y, z, vx, vy, vz, color, size, life, grav = 9) {
 }
 export function burst(x, y, z, color, n = 12, speed = 5, size = .5, life = .7, grav = 9) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = speed * (.4 + Math.random() * .8); spark(x, y, z, Math.cos(a) * s, Math.random() * s * 1.1, Math.sin(a) * s * .6, color, size * (.6 + Math.random() * .8), life * (.6 + Math.random() * .7), grav); } }
 const CONF = [0xff4d6d, 0xffd23b, 0x5ad1ff, 0x9dff6b, 0xc77dff];
+const WEATHER = {   // [how many a second, what one bit does]
+  snow: [45, (x, z, R) => spark(x, 13, z, 1.5 + R(), -3.4, 0, 0xffffff, .26, 4, 0)], rain: [90, (x, z) => spark(x, 14, z, 1, -20, 0, 0x8fa4e8, .2, .7, 0)],
+  confetti: [16, (x, z, R) => spark(x, 12, z, R() - .5, -2.6, 0, CONF[Math.floor(R() * 5)], .24, 4.5, 0)], ember: [14, (x, z, R) => spark(x, 0, z, R() - .5, .9 + R(), 0, 0xff9a3d, .22, 3, -.2)],
+  firefly: [9, (x, z, R) => spark(x, .4 + R() * 2, z, R() - .5, (R() - .4) * .5, 0, 0xd8ff6a, .26, 2.8, 0)], bubbles: [12, (x, z, R) => spark(x, 0, z, (R() - .5) * .8, 1 + R(), 0, R() < .5 ? 0x8fe6ff : 0xc9a3ff, .3 + R() * .25, 3.4, -.1)],
+  sand: [55, (x, z, R) => spark(x - 12, .3 + R() * 6, z, 9 + R() * 5, (R() - .5) * .6, 0, 0xe8c08a, .17, 2.4, 0)], sprinkles: [26, (x, z, R) => spark(x, 12, z, R() - .5, -3, 0, [0xff8fc7, 0xfff1a8, 0x9fe8ff, 0xffffff][Math.floor(R() * 4)], .22, 4, 0)],
+  gems: [14, (x, z, R) => spark(x, .2 + R() * 5, z, 0, .15, 0, R() < .5 ? 0x7ab8ff : 0xc58bff, .3, 1.6, 0)], spores: [22, (x, z, R) => spark(x, R() * 3, z, Math.sin(x) * .6, .35 + R() * .4, 0, R() < .6 ? 0x8fd8ff : 0xffb36b, .22, 4, 0)],
+  pages: [9, (x, z, R) => spark(x, 11, z, 1.5 - R() * 3, -1.5, 0, 0xfff3d6, .42, 6, 0)], steam: [16, (x, z, R) => spark(x, 0, z, .3, 1.4 + R(), 0, 0x9c8d92, .55, 2.6, -.3)],
+  stars: [18, (x, z, R) => spark(x, 14, z, 3 + R() * 2, -4.5, 0, R() < .7 ? 0xffe9a0 : 0xd7c4ff, .26, 3, 0)],
+};
 function drizzle(dt, x, z) {
-  const R = () => Math.random(), rate = { snow: 45, rain: 90, confetti: 16, ember: 14, firefly: 9 }[weather] || 0; let n = rate * dt; n = Math.floor(n) + (R() < n % 1 ? 1 : 0);
-  while (n--) { const px = x + (R() - .5) * 44, pz = z + 8 - R() * 32;
-    if (weather === 'snow') spark(px, 13, pz, 1.5 + R(), -3.4, 0, 0xffffff, .26, 4, 0); else if (weather === 'rain') spark(px, 14, pz, 1, -20, 0, 0x8fa4e8, .2, .7, 0);
-    else if (weather === 'confetti') spark(px, 12, pz, R() - .5, -2.6, 0, CONF[Math.floor(R() * 5)], .24, 4.5, 0); else if (weather === 'ember') spark(px, 0, pz, R() - .5, .9 + R(), 0, 0xff9a3d, .22, 3, -.2); else spark(px, .4 + R() * 2, pz, (R() - .5), (R() - .4) * .5, 0, 0xd8ff6a, .26, 2.8, 0); }
+  const R = Math.random, W = WEATHER[weather]; if (!W) return; let n = W[0] * dt; n = Math.floor(n) + (R() < n % 1 ? 1 : 0);
+  while (n--) W[1](x + (R() - .5) * 44, z + 8 - R() * 32, R);
 }
-
 // ---------- every frame ----------
 export function frame(dt, fx, fz, playing) {
   time += dt; const portrait = innerHeight > innerWidth, dist = portrait ? 21 : 19;
@@ -170,4 +196,4 @@ export function watchSpeed(raw) { if (raw > .024 && raw < .2) slow++; else slow 
 export function toScreen(x, y, z) { P.set(x, y, z).project(camera); return P.z < 1 ? [(P.x + 1) / 2 * innerWidth, (1 - P.y) / 2 * innerHeight] : null; }
 const ray = new THREE.Raycaster(), V2 = new THREE.Vector2(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 export function toGround(sx, sy) { V2.set(sx / innerWidth * 2 - 1, 1 - sy / innerHeight * 2); ray.setFromCamera(V2, camera); return ray.ray.intersectPlane(floor, B) ? [B.x, B.z] : null; }
-export const stats = () => ({ calls: renderer.info.render.calls, ratio, w: renderer.domElement.width, h: renderer.domElement.height, mats: mats.size });
+export const stats = () => ({ calls: renderer.info.render.calls, ratio, w: renderer.domElement.width, h: renderer.domElement.height, mats: mats.size, pictures: renderer.info.memory.textures });

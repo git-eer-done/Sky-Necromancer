@@ -48,6 +48,7 @@ button svg{display:block;pointer-events:none}
 .raise{right:calc(var(--u)*1.6);bottom:0;width:calc(var(--u)*1.2);height:calc(var(--u)*1.2);background:#2f8a4c}
 .raise.glow{animation:pulse .8s infinite alternate}.jump{right:calc(var(--u)*.05);bottom:calc(var(--u)*1.6);background:#2f6fae}
 .storm{right:calc(var(--u)*1.2);bottom:calc(var(--u)*1.42);background:conic-gradient(#ff7f2e var(--p,0%),#4a3560 0)}.storm.ready{animation:pulse .5s infinite alternate}
+.dragon{right:calc(var(--u)*2.32);bottom:calc(var(--u)*1.3);background:conic-gradient(#25c7a8 var(--p,0%),#2c3a5a 0)}.dragon img{width:72%;margin-top:-14%;pointer-events:none}.dragon.ready{animation:pulse .5s infinite alternate}
 .army{right:0;bottom:calc(var(--u)*2.75);width:auto;height:46px;border-radius:14px;padding:0 16px;background:#a3322f}.army span{position:static;font-size:17px}.army.follow{background:#5b4a86}
 .left-hand .pad{right:auto;left:var(--l);transform:scaleX(-1)}.left-hand .act>*{transform:scaleX(-1)}
 @keyframes pulse{to{box-shadow:0 5px 0 var(--ink),0 0 0 9px rgba(255,216,59,.55)}}
@@ -84,8 +85,9 @@ button svg{display:block;pointer-events:none}
 #wonStars{font-size:clamp(48px,11vmin,92px);line-height:1;color:#c9b99a}#wonStars i{font-style:normal;color:#f0a400;display:inline-block;animation:pop .5s backwards}@keyframes pop{0%{transform:scale(0) rotate(-90deg)}70%{transform:scale(1.4)}}
 @media(max-width:700px){.tc{top:calc(var(--t) + 74px);width:80vw}.tr{max-width:50vw}#say{top:26%}.sheet header{gap:8px}.sheet header button{padding:8px 12px}}
 @media(max-height:460px){body{font-size:15px}.card p{display:none}#cards{min-height:130px}.diff{gap:4px}.tr .chip{min-height:40px;font-size:16px}.tr .chip img{width:24px;height:24px}.page{gap:8px;padding:14px 20px}#title button:not(.go){min-height:44px}}
-@media(prefers-reduced-motion:reduce){.raise.glow,.storm.ready,#wonStars i{animation:none}.raise.glow,.storm.ready{outline:4px solid var(--storm)}}
+@media(prefers-reduced-motion:reduce){.raise.glow,.storm.ready,.dragon.ready,#wonStars i{animation:none}.raise.glow,.storm.ready,.dragon.ready{outline:4px solid var(--storm)}}
 @media(orientation:portrait) and (max-width:700px){#title h1 img{width:min(84vw,46vh)}#title{justify-content:flex-start;padding-top:calc(var(--t) + 3vh)}}
 .credits{display:flex;flex-wrap:wrap;gap:2px 26px;font-size:clamp(16px,2.6vmin,24px);text-shadow:0 2px 4px var(--ink),0 0 10px var(--ink)}.credits b{color:var(--storm)}#load .credits{justify-content:center}
 @media(max-height:460px){#title{gap:8px}#title h1 img{width:min(45vw,58vh)}#title .go{padding:9px 40px}}
 .haunt .sheet{background:rgba(29,15,43,.8)}
+#travel{flex-direction:column;align-items:center;justify-content:center;gap:22px;background:var(--night);text-align:center}#travel h2{font-size:clamp(46px,10vmin,90px);color:var(--storm)}

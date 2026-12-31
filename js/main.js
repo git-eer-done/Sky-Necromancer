@@ -1,11 +1,11 @@
 // Screens, buttons, touch controls and saving.
-import { initWorld, frame, watchSpeed, toScreen, toGround, buildLevel, Cutout, Glow, Spirit, burst, bolt, boom, stats } from './world.js';
+import { initWorld, frame, watchSpeed, toScreen, toGround, buildLevel, Cutout, Glow, Spirit, burst, bolt, boom, stats, loadPictures, dropPictures } from './world.js';
 import { Game } from './game.js';
-import { VILLAGES, UNDEAD, UPGRADES, MAX_UP, upCost, MODS, BOLT_COLORS, LEVEL_NAMES, STORY, GAME_NAME } from './data.js';
+import { VILLAGES, UNDEAD, UPGRADES, MAX_UP, upCost, MODS, BOLT_COLORS, LEVEL_NAMES, STORY, STORY2, GAME_NAME, LAST, picturesFor } from './data.js';
 import { unlockAudio, play, sfx, setSound, sleepAudio } from './audio.js';
 const $ = id => document.getElementById(id), KEY = 'sky-necromancer-v1';
-const fresh = () => ({ candy: 0, beaten: 0, stars: [0, 0, 0, 0, 0], best: [0, 0, 0, 0, 0], diff: 1, up: Object.fromEntries(UPGRADES.map(u => [u.id, 0])), mods: {}, color: 0, met: [], story: false, tips: 0, music: true, sfx: true, dpad: false, lefty: false, open: false });
-let save = fresh(); try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) { const f = fresh(); save = { ...f, ...s, up: { ...f.up, ...s.up } }; } } catch {}
+const fresh = () => ({ candy: 0, beaten: 0, stars: VILLAGES.map(() => 0), best: VILLAGES.map(() => 0), diff: 1, up: Object.fromEntries(UPGRADES.map(u => [u.id, 0])), mods: {}, color: 0, met: [], story: false, story2: false, tips: 0, music: true, sfx: true, dpad: false, lefty: false, open: false });
+let save = fresh(); try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) { const f = fresh(); save = { ...f, ...s, up: { ...f.up, ...s.up } }; for (const k of ['stars', 'best']) save[k] = VILLAGES.map((_, i) => save[k][i] || 0); /* older saves only knew five villages */ } } catch {}
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 const stars = () => save.stars.reduce((a, b) => a + b, 0), starTxt = n => '★'.repeat(n) + '☆'.repeat(3 - n);
 let game = null, paused = true, now = 'load', trail = [], titleSet = null, lastVillage = 0;
@@ -17,15 +17,16 @@ function show(id) {
   now = id; document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); $('hud').hidden = !(id === 'play'); paused = id !== 'play'; clearInput();
   if (id === 'map') { if (game) leave(); drawMap(); play('title'); } if (id === 'title') { if (game) leave(); play('title'); } if (id === 'shop') drawShop(); if (id === 'mods') drawMods(); if (id === 'opts') drawOpts(); if (id === 'help') drawHelp();
 }
-document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlockAudio(); if (!b.closest('#hud')) sfx('tap'); if (b.dataset.go) { if (b.dataset.go === 'map' && !save.story) return tell(); show(b.dataset.go); } });
-let page = 0; function tell() { page = 0; show('story'); $('storyText').textContent = STORY[0]; $('storyNext').textContent = 'Next'; }
-$('storyNext').onclick = () => { if (++page < STORY.length) { $('storyText').textContent = STORY[page]; if (page === 2) { $('storyNext').textContent = 'Rise up!'; sfx('thunder'); boom(1, .8); } } else { save.story = true; store(); show('map'); } };
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unlockAudio(); if (!b.closest('#hud')) sfx('tap'); if (b.dataset.go) { if (b.dataset.go === 'map' && !save.story) return tell(STORY, () => { save.story = true; show('map'); }); if (b.dataset.go === 'map' && save.beaten >= 5 && !save.story2) return tellMore(() => show('map')); show(b.dataset.go); } });
+let page = 0, tale = STORY, after = null; function tell(lines, then) { page = 0; tale = lines; after = then; if (game) leave(); show('story'); play('title'); $('storyText').textContent = tale[0]; $('storyNext').textContent = 'Next'; }
+const tellMore = then => tell(STORY2, () => { save.story2 = true; then(); });
+$('storyNext').onclick = () => { if (++page < tale.length) { $('storyText').textContent = tale[page]; if (page === tale.length - 1) { $('storyNext').textContent = 'Rise up!'; sfx(tale === STORY2 ? 'roar' : 'thunder'); boom(1, .8); } } else { after(); store(); } };
 const locked = i => !save.open && i > save.beaten;
 function drawMap() {
   $('starCount').textContent = `${stars()} ★`;
-  $('cards').innerHTML = VILLAGES.map((v, i) => `<button class="card ${locked(i) ? 'locked' : ''}" data-v="${i}" style="--c:${v.card}"><div class="pic" style="background-image:url(assets/sky.webp)"><img class="a" src="assets/${v.homes[0][0]}.webp" alt=""><img class="b" src="assets/${v.boss}.webp" alt=""></div><div class="txt"><h3>${v.name}</h3><p>${locked(i) ? 'Beat the village before this one to open it.' : v.blurb}</p><span class="st" aria-label="${save.stars[i]} of 3 stars">${locked(i) ? 'Locked' : starTxt(save.stars[i])}</span></div></button>`).join('');
+  $('cards').innerHTML = VILLAGES.map((v, i) => `<button class="card ${locked(i) ? 'locked' : ''}" data-v="${i}" style="--c:${v.card}"><div class="pic" style="background-image:url(assets/${v.sky || 'sky'}.webp)"><img class="a" src="assets/${v.homes[0][0]}.webp" alt="" loading="lazy"><img class="b" src="assets/${v.boss}.webp" alt="" loading="lazy"></div><div class="txt"><h3>${v.name}</h3><p>${locked(i) ? 'Beat the village before this one to open it.' : v.blurb}</p><span class="st" aria-label="${save.stars[i]} of 3 stars">${locked(i) ? 'Locked' : starTxt(save.stars[i])}</span></div></button>`).join('');
   $('cards').querySelectorAll('.card').forEach(c => c.onclick = () => { const i = +c.dataset.v; if (locked(i)) return sfx('empty'); start(i); });
-  drawDiff(); $('cards').children[Math.min(4, save.beaten)].scrollIntoView({ block: 'nearest', inline: 'center' });
+  drawDiff(); $('cards').children[Math.min(LAST, save.beaten)].scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 function drawDiff() {
   $('diffName').textContent = `${save.diff}: ${LEVEL_NAMES[save.diff - 1]}`; $('diffs').innerHTML = LEVEL_NAMES.map((n, i) => `<button role="radio" aria-checked="${i + 1 === save.diff}" aria-label="${i + 1}, ${n}" class="${i + 1 === save.diff ? 'sel' : i + 1 < save.diff ? 'lit' : ''}">${i + 1}</button>`).join('');
@@ -51,11 +52,16 @@ function drawOpts() {
   let sure = false; $('wipe').onclick = () => { if (!sure) { sure = true; $('wipe').querySelector('small').textContent = 'Are you sure? Tap again to erase it all.'; return; } save = fresh(); store(); applyOpts(); show('title'); };
 }
 function applyOpts() { setSound('music', save.music); setSound('sfx', save.sfx); document.body.classList.toggle('left-hand', save.lefty); $('stick').classList.toggle('dpad', save.dpad); homeStick(); }
-const HELP = [['Walk', 'Put your thumb on the empty side and slide.', 'hero'], ['Raise', 'Stand by a glowing grave and tap the skull.', 'grave'], ['Zap', 'Hold the bolt. Or tap right on a villager or home!', 'hero_cast'], ['Storm', 'Zap things to fill it up. Then let it rip!', 'tower'], ['Jump', 'Hop over red circles when a boss stomps.', 'barnaby'], ['Win', 'Knock down every home, beat the boss, then topple the bell tower.', 'cottage'], ['Stars', 'Win for 1. Get bonked out no more than once for 2. Find 3 golden pumpkins for 3.', 'jacks'], ['Your army', 'Tap Attack or Follow me to boss them around.', 'skeleton']];
+const HELP = [['Walk', 'Put your thumb on the empty side and slide.', 'hero'], ['Raise', 'Stand by a glowing grave and tap the skull.', 'grave'], ['Zap', 'Hold the bolt. Or tap right on a villager or home!', 'hero_cast'], ['Storm', 'Zap things to fill it up. Then let it rip!', 'tower'], ['Bone Dragon', 'Bonk villagers to catch their souls. A full jar wakes the dragon!', 'dragon'], ['Jump', 'Hop over red circles when a boss stomps.', 'barnaby'], ['Win', 'Knock down every home, beat the boss, then topple the bell tower.', 'cottage'], ['Stars', 'Win for 1. Get bonked out no more than once for 2. Find 3 golden pumpkins for 3.', 'jacks'], ['Your army', 'Tap Attack or Follow me to boss them around.', 'skeleton']];
 function drawHelp() { $('helpList').innerHTML = HELP.map(([a, b, c]) => `<div class="item"><b>${a}</b><small>${b}</small><img class="who" src="assets/${c}.webp" alt=""></div>`).join(''); }
 
 // ---------- starting and ending a village ----------
-function start(i) { lastVillage = i; titleSet = null; document.body.classList.remove('haunt'); game = new Game(i, save.diff, save, ui); window.__game = game; $('goal').innerHTML = game.homes.map(h => `<img src="assets/${h.spr.name}.webp" alt="">`).join(''); $('boss').hidden = true; tip = save.tips ? 99 : 0; tipT = .6; if (save.tips) ui.say(game.v.name + '!', 2); show('play'); }
+let walking = false;
+async function start(i) {
+  if (walking) return; const v = VILLAGES[i], need = picturesFor(v), wait = loadPictures(need, p => { $('goBar').style.width = p * 100 + '%'; });
+  if (wait) { walking = true; $('goName').textContent = v.name; $('goBar').style.width = 0; show('travel'); try { await wait; } catch { walking = false; $('goName').textContent = 'The path is blocked! Check the internet and try again.'; setTimeout(() => show('map'), 2600); return; } walking = false; }
+  lastVillage = i; titleSet = null; document.body.classList.remove('haunt'); game = new Game(i, save.diff, save, ui); dropPictures(need); window.__game = game; $('goal').innerHTML = game.homes.map(h => `<img src="assets/${h.spr.name}.webp" alt="">`).join(''); $('boss').hidden = true; tip = save.tips ? 99 : 0; tipT = .6; if (save.tips) ui.say(game.v.name + '!', 2); show('play');
+}
 function leave() { game = null; window.__game = null; setTitle(); }
 $('pause').onclick = () => show('paused'); $('resume').onclick = () => show('play'); $('restart').onclick = $('again').onclick = () => start(lastVillage); $('quit').onclick = () => { bank(); leave(); show('map'); };
 $('easier').onclick = () => { save.diff = Math.max(1, save.diff - 1); store(); start(lastVillage); };
@@ -65,7 +71,7 @@ const ui = {
   hud(g) {
     $('hp').style.width = Math.max(0, g.me.hp / g.me.max * 100) + '%'; $('en').style.width = (g.mods.endless ? 100 : g.energy / g.energyMax * 100) + '%'; $('candy').textContent = g.got; $('army').textContent = `${g.units.length}/${g.cap}`;
     g.homes.forEach((h, i) => $('goal').children[i]?.classList.toggle('done', h.dead)); $('goal').hidden = !!g.boss; $('boss').hidden = !g.boss; if (g.boss) $('bossHp').style.width = Math.max(0, g.boss.hp / g.boss.max * 100) + '%';
-    $('bStorm').style.setProperty('--p', g.storm + '%'); $('bStorm').classList.toggle('ready', g.storm >= 100); $('bRaise').classList.toggle('glow', g.units.length < g.cap && g.graves.some(q => q.ready && Math.hypot(q.x - g.me.x, q.z - g.me.z) < 7));
+    $('bStorm').style.setProperty('--p', g.storm + '%'); $('bStorm').classList.toggle('ready', g.storm >= 100); $('bDragon').style.setProperty('--p', g.souls + '%'); $('bDragon').classList.toggle('ready', g.souls >= 100); $('bRaise').classList.toggle('glow', g.units.length < g.cap && g.graves.some(q => q.ready && Math.hypot(q.x - g.me.x, q.z - g.me.z) < 7));
     $('bArmy').classList.toggle('follow', g.follow); $('armyWord').textContent = g.follow ? 'Follow me!' : 'Attack!';
   },
   say(t, s = 1.8) { $('say').textContent = t; $('say').classList.add('on'); sayT = s; },
@@ -73,10 +79,10 @@ const ui = {
   bossIntro(d) { $('bossName').textContent = `${d.name}, ${d.title}`; ui.say(`${d.name} is here!`, 2.6); },
   win(g) {
     const i = g.i, before = save.beaten, s0 = stars(); bank(); save.stars[i] = Math.max(save.stars[i], g.stars); save.best[i] = Math.max(save.best[i], g.d); save.beaten = Math.max(save.beaten, i + 1); store();
-    $('wonTitle').textContent = i === 4 ? 'The storm is yours!' : CHEERS[i % 4]; $('wonStars').innerHTML = [0, 1, 2].map(k => k < g.stars ? `<i style="animation-delay:${.2 + k * .3}s">★</i>` : '☆').join('');
-    $('wonText').textContent = `${i === 4 ? 'All five pieces! The Thunder Crown is whole again.' : `You got a piece of the Thunder Crown! ${save.beaten} of 5.`} Candy: ${g.got}. Villagers poofed: ${g.poofs}.`;
+    $('wonTitle').textContent = i === LAST ? 'The night is yours!' : i === 4 ? 'The storm is yours!' : CHEERS[i % 4]; $('wonStars').innerHTML = [0, 1, 2].map(k => k < g.stars ? `<i style="animation-delay:${.2 + k * .3}s">★</i>` : '☆').join('');
+    $('wonText').textContent = `${i === LAST ? 'All ten storm jewels! Lord Voltmoor rules the night!' : i > 4 ? `You got a storm jewel! ${Math.max(1, save.beaten - 5)} of 10.` : i === 4 ? 'All five pieces! The Thunder Crown is whole again.' : `You got a piece of the Thunder Crown! ${Math.min(5, save.beaten)} of 5.`} Candy: ${g.got}. Villagers poofed: ${g.poofs}.`;
     const news = [...Object.values(UNDEAD).filter(u => u.need > before && u.need <= save.beaten).map(u => `New friend: ${u.name}!`), ...MODS.filter(m => m.need > s0 && m.need <= stars()).map(m => `New mod: ${m.name}!`)]; $('wonNew').textContent = news.join(' ');
-    $('nextBtn').textContent = i < 4 ? 'Next village' : 'Play harder'; $('nextBtn').onclick = () => { if (i < 4) start(i + 1); else { save.diff = Math.min(10, save.diff + 1); store(); show('map'); } }; show('won');
+    $('nextBtn').textContent = i < LAST ? 'Next village' : 'Play harder'; $('nextBtn').onclick = () => { if (i === 4 && !save.story2) tellMore(() => start(5)); else if (i < LAST) start(i + 1); else { save.diff = Math.min(10, save.diff + 1); store(); show('map'); } }; show('won');
   },
   lose(g) { bank(); $('lostText').textContent = `You kept your ${g.got} candy. Buy a new power and try again!`; $('easier').hidden = save.diff <= 1; show('lost'); },
 };
@@ -113,10 +119,10 @@ const lift = e => {
 };
 canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
 const press = (id, down, up) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); unlockAudio(); try { b.setPointerCapture(e.pointerId); } catch {} b.classList.add('down'); if (game) down(); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { b.classList.remove('down'); if (game && up) up(); }); b.addEventListener('keydown', e => { if (e.key === 'Enter' && game && !e.repeat) { down(); up?.(); } }); };
-press('bZap', () => { game.firing = true; game.fireT = 0; }, () => { game.firing = false; }); press('bRaise', () => game.raise()); press('bStorm', () => game.bigStorm()); press('bJump', () => game.jump());
+press('bZap', () => { game.firing = true; game.fireT = 0; }, () => { game.firing = false; }); press('bRaise', () => game.raise()); press('bStorm', () => game.bigStorm()); press('bDragon', () => game.callDragon()); press('bJump', () => game.jump());
 const orders = () => { game.follow = !game.follow; ui.say(game.follow ? 'Come back, bone buddies!' : 'CHAAARGE!', 1.2); game.hud(); }; press('bArmy', orders);
 const DIR = { ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0], ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1] };
-addEventListener('keydown', e => { unlockAudio(); if (e.code === 'Escape' && ['play', 'paused'].includes(now)) return show(now === 'play' ? 'paused' : 'play'); if (now !== 'play' || !game) return; if (DIR[e.code]) { keys.add(e.code); e.preventDefault(); } if (e.repeat) return; if (e.code === 'Space') { e.preventDefault(); game.jump(); } if (e.code === 'KeyJ') { game.firing = true; game.fireT = 0; } if (e.code === 'KeyK') game.raise(); if (e.code === 'KeyL') game.bigStorm(); if (e.code === 'KeyF') orders(); });
+addEventListener('keydown', e => { unlockAudio(); if (e.code === 'Escape' && ['play', 'paused'].includes(now)) return show(now === 'play' ? 'paused' : 'play'); if (now !== 'play' || !game) return; if (DIR[e.code]) { keys.add(e.code); e.preventDefault(); } if (e.repeat) return; if (e.code === 'Space') { e.preventDefault(); game.jump(); } if (e.code === 'KeyJ') { game.firing = true; game.fireT = 0; } if (e.code === 'KeyK') game.raise(); if (e.code === 'KeyL') game.bigStorm(); if (e.code === 'KeyI') game.callDragon(); if (e.code === 'KeyF') orders(); });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'KeyJ' && game) game.firing = false; });
 function keyMove() { if (walk || !game) return; let x = 0, z = 0; for (const k of keys) { x += DIR[k][0]; z += DIR[k][1]; } const n = Math.hypot(x, z) || 1; game.moveX = x / n; game.moveZ = z / n; }
 for (const t of ['gesturestart', 'contextmenu', 'dblclick']) document.addEventListener(t, e => e.preventDefault());
@@ -126,14 +132,14 @@ document.addEventListener('visibilitychange', () => { sleepAudio(document.hidden
 // ---------- title scene ----------
 const GRAVES = [[5.8, 11.2], [-4, 6.5], [1, 5], [10, 7.5]], calm = matchMedia('(prefers-reduced-motion:reduce)');
 function setTitle() {
-  buildLevel(VILLAGES[1], { heads: false }); const put = (n, h, x, z, face = 1, dir = 1) => { const s = new Cutout(n, h, { face }); s.dir = dir; s.set(x, 0, z); return { s, x, z, p: Math.random() * 6 }; };
+  buildLevel(VILLAGES[1], { heads: false }); const put = (n, h, x, z, face = 1, dir = 1) => { const s = new Cutout(n, h, { face, person: !['haunted', 'candleshop', 'tower', 'tent', 'grave'].includes(n) }); s.dir = dir; s.set(x, 0, z); return { s, n, x, z, p: Math.random() * 6 }; };
   put('haunted', 9, -9, -8); put('candleshop', 7, 13, -9); put('tower', 11, 3, -13); put('tent', 7.500, -1, -11); for (const [x, z] of GRAVES) put('grave', 1.8, x, z);
   document.body.classList.add('haunt'); // menus turn slightly see-through while the graveyard is behind them
   const hero = put('hero_cast', 6.2, 5.6, 5.6); const g = new Glow(0xb07bff, 7, { opacity: .8 }); g.set(7.400, 6.4, 5.8); new Glow(0xb07bff, 20, { ground: true, opacity: .5 }).set(5.6, 0, 6);
-  titleSet = { t: 0, next: .5, strike: 0, claps: [], wake: .9, turn: 0, hero, g, spirits: GRAVES.map(([x, z], i) => ({ s: new Spirit(2.9 + i * .3), x, z, t: -1 })), gang: [put('skeleton', 2.7, 1.6, 7.4), put('zombie', 2.8, 9.6, 6.2, 1, -1), put('ghost', 2.7, -1.6, 4.6), put('bonzo', 3, 12, 4.2, 1, -1), put('hound', 1.9, 3.2, 9)] };
+  titleSet = { t: 0, fly: null, flyT: 9, next: .5, strike: 0, claps: [], wake: .9, turn: 0, hero, g, spirits: GRAVES.map(([x, z], i) => ({ s: new Spirit(2.9 + i * .3), x, z, t: -1 })), gang: [put('skeleton', 2.7, 1.6, 7.4), put('zombie', 2.8, 9.6, 6.2, 1, -1), put('ghost', 2.7, -1.6, 4.6), put('bonzo', 3, 12, 4.2, 1, -1), put('hound', 1.9, 3.2, 9)] };
 }
 function titleTick(dt) {
-  const T = titleSet; T.t += dt; for (const q of T.gang) { q.s.lean = Math.sin(T.t * 4 + q.p) * .09; q.s.set(q.x, Math.abs(Math.sin(T.t * 4 + q.p)) * .25, q.z); } T.hero.s.squash = 1 + Math.sin(T.t * 2) * .012; T.hero.s.set(5.6, 0, 5.6); T.g.size(6 + Math.sin(T.t * 11));
+  const T = titleSet; T.t += dt; for (const q of T.gang) { q.s.show(q.n + ['_a', '', '_b', ''][Math.floor(T.t * 4 + q.p) % 4]); q.s.pose(T.t * 6 + q.p, .8, 0, T.t + q.p); q.s.lean = Math.sin(T.t * 4 + q.p) * .03; q.s.set(q.x, Math.abs(Math.sin(T.t * 4 + q.p)) * .25, q.z); } T.hero.s.squash = 1 + Math.sin(T.t * 2) * .012; T.hero.s.pose(0, 0, Math.sin(T.t * 1.3) * .05, T.t); T.hero.s.set(5.6, 0, 5.6); T.g.size(6 + Math.sin(T.t * 11));
   T.g.set(7.4, 6 + T.g.s * .1, 5.8); const loud = !['load', 'won', 'lost', 'paused'].includes(now);
   // Lightning: every other strike hits the staff, the rest land out in the village and rumble in late. Never more than two flashes a strike.
   if ((T.next -= dt) <= 0) {
@@ -142,6 +148,9 @@ function titleTick(dt) {
     hit(1); T.claps.push([.4, () => hit(.6)], [near ? .06 : .9, () => { if (loud) sfx(near ? 'crack' : 'rumble', 2); }]);
   }
   for (const c of T.claps) c[0] -= dt; for (const c of T.claps.filter(q => q[0] <= 0)) c[1](); T.claps = T.claps.filter(q => q[0] > 0);
+  // Now and then the Bone Dragon flies over the rooftops.
+  if (!T.fly && (T.flyT -= dt) <= 0) { T.fly = { s: new Cutout('dragon', 6.5, { person: true, shadow: 0 }), t: 0, d: Math.random() > .5 ? 1 : -1 }; if (loud) sfx('roar'); }
+  if (T.fly) { const f = T.fly; f.t += dt; const u = f.t / 5.5; f.s.dir = f.d; f.s.show(['dragon', 'dragon_a', 'dragon_b', 'dragon_a'][Math.floor(f.t * 6) % 4]); f.s.pose(f.t * 5, .5, 0, f.t); f.s.set(4 + f.d * (u - .5) * 62, 5.4 + Math.sin(u * 6) * .6, -15); if (u >= 1) { f.s.kill(); T.fly = null; T.flyT = 14 + Math.random() * 8; } }
   // Ghosts take turns climbing out of the graves, drifting up and fading away.
   if ((T.wake -= dt) <= 0) { const q = T.spirits[T.turn++ % T.spirits.length]; T.wake = 2.6 + Math.random() * 1.6; if (q.t < 0) { q.t = 0; q.face = Math.random() > .5 ? 1 : -1; burst(q.x, .2, q.z + .3, 0x8dffcf, 22, 2.4, .4, 1.5, -1.2); if (loud) sfx('ghost', 1); } }
   for (const q of T.spirits) if (q.t >= 0) { q.t += dt; const u = q.t / 7.5; if (u >= 1) { q.t = -1; q.s.set(q.x, -9, q.z, 0); continue; } const up = Math.min(1, q.t / 2.2), y = -q.s.h * (1 - up * (2 - up)) + Math.max(0, q.t - 1.6) ** 1.5 * .55; q.s.set(q.x + Math.sin(q.t * 1.5) * .5 * up, y, q.z + .25, .85 * Math.min(1, q.t * 2, (1 - u) * 2.6), Math.sin(q.t * 1.9) * .12, q.face); }
